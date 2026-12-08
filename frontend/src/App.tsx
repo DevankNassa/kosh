@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { useApi } from "./components/ui";
 import { date, num, pct } from "./format";
@@ -20,10 +20,34 @@ export type Status = {
   clients: number;
   demo_clients: number;
   disclaimer: string;
+  app?: { version: string; installed: boolean; can_quit: boolean; data_dir: string };
 };
 
-const StatusCtx = createContext<{ status: Status | null; reload: () => void }>({ status: null, reload: () => {} });
+type Ctx = { status: Status | null; reload: () => void; quit: () => void };
+const StatusCtx = createContext<Ctx>({ status: null, reload: () => {}, quit: () => {} });
 export const useStatus = () => useContext(StatusCtx);
+
+/** Stops the installed app's server ("Quit Kosh"). */
+async function stopKosh(): Promise<boolean> {
+  if (!window.confirm("Quit Kosh? Your data is saved. To use Kosh again, open it from its icon.")) return false;
+  const r = await fetch("/api/shutdown", { method: "POST", headers: { "X-Kosh-Quit": "1" } });
+  if (!r.ok) {
+    window.alert("Kosh could not be stopped from here. Close the Kosh window instead.");
+    return false;
+  }
+  return true;
+}
+
+function Stopped() {
+  return (
+    <div className="stopped">
+      <div className="brand-mark">K</div>
+      <h1>Kosh has stopped</h1>
+      <p className="muted">Your data is saved. You can close this tab.</p>
+      <p className="muted">To use Kosh again, open it from the Start menu, the desktop or Applications.</p>
+    </div>
+  );
+}
 
 const Icon = ({ d }: { d: string }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
@@ -61,9 +85,12 @@ function MarketStrip({ status }: { status: Status | null }) {
 
 export default function App() {
   const { data: status, reload } = useApi<Status>("/api/status");
+  const [stopped, setStopped] = useState(false);
+  const quit = () => { stopKosh().then((ok) => ok && setStopped(true)); };
   const s = status?.settings;
+  if (stopped) return <Stopped />;
   return (
-    <StatusCtx.Provider value={{ status, reload }}>
+    <StatusCtx.Provider value={{ status, reload, quit }}>
       <div className="shell">
         <aside className="sidebar">
           <div className="brand">
@@ -88,6 +115,9 @@ export default function App() {
                 <div>AMFI-registered Mutual Fund Distributor</div>
                 <div>{s.arn}</div>
               </>
+            )}
+            {status?.app?.can_quit && (
+              <button className="quit" onClick={quit}>Quit Kosh</button>
             )}
           </div>
         </aside>

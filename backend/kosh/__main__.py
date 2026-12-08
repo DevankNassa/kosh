@@ -1,6 +1,8 @@
 """Command line: `python -m kosh <command>`.
 
   serve             start the app (first run: loads market data and demo clients)
+  launch            start it the way the installed app does (free port, opens the
+                    browser when ready, "Quit Kosh" button); see launcher.py
   refresh            fetch today's market data
   seed               add the demo clients and sample scenarios
   snapshot           save market data for the demo instruments (offline fallback)
@@ -38,6 +40,10 @@ def _first_run_setup() -> None:
 
 
 def main() -> None:
+    import sys
+    if sys.argv[1:2] == ["launch"]:
+        from .launcher import main as launch
+        raise SystemExit(launch(sys.argv[2:]))
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     ap = argparse.ArgumentParser(prog="kosh")
     sub = ap.add_subparsers(dest="cmd")

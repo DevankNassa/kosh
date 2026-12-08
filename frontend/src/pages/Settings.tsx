@@ -7,7 +7,7 @@ import { ErrorNote, useApi } from "../components/ui";
 import { date, num, pct } from "../format";
 
 export default function Settings() {
-  const { status, reload } = useStatus();
+  const { status, reload, quit } = useStatus();
   const [f, setF] = useState({ distributor_name: "", arn: "", firm_name: "" });
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -102,6 +102,17 @@ export default function Settings() {
             <button onClick={() => act("Demo reset", "/api/demo/reset", "Reset the demo clients and sample events to their original state?")} disabled={!!busy}>Reset demo</button>
             <button className="danger" onClick={() => act("Demo removal", "/api/demo/remove", "Remove all demo clients and sample events?")} disabled={!!busy}>Remove demo data</button>
           </div>
+          <h3 style={{ marginTop: 18 }}>Kosh on this computer</h3>
+          <p className="small muted">
+            {status.app ? `Version ${status.app.version}. ` : ""}Your clients and market data are saved in{" "}
+            <code>{status.app?.data_dir || "data/"}</code>. Use <i>Download database backup</i> above to keep a copy.
+          </p>
+          {status.app?.can_quit && (
+            <div className="row">
+              <button onClick={quit}>Quit Kosh</button>
+              <span className="small faint">Stops Kosh on this computer. Open it again from its icon.</span>
+            </div>
+          )}
           <h3 style={{ marginTop: 18 }}>Activity log</h3>
           <div className="table-wrap" style={{ maxHeight: 240 }}>
             <table>

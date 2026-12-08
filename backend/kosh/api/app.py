@@ -5,18 +5,19 @@ import datetime
 import io
 import logging
 import secrets
+import threading
 from datetime import date
 from typing import Any, Optional
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from .. import config, settings_store
+from .. import __version__, config, settings_store
 from ..analytics.portfolio import (
     PriceBook,
     allocations,
@@ -42,7 +43,43 @@ DISCLAIMER = (
     "please confirm with a tax professional."
 )
 
-app = FastAPI(title="Kosh", version="0.1.0")
+app = FastAPI(title="Kosh", version=__version__)
+# The desktop launcher (launcher.py) starts the server before the first-run data
+# load finishes: it sets `ready` False until then and `quit` to stop the server.
+# `python -m kosh serve` loads data first, so it is ready from the start.
+app.state.ready = True
+app.state.quit = None
+
+STARTING_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="3"><title>Kosh is starting</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f5f2; --text: #0b0b0b; --muted: #52514e; --accent: #1f3a5f; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #121211; --text: #f0efec; --muted: #c3c2b7; --accent: #8db4e8; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 440px; padding: 24px 16px; text-align: center; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); margin: 0 auto 18px;
+         animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  p { color: var(--muted); }
+</style></head>
+<body><main><div class="dot"></div><h1>Kosh is getting ready</h1>
+<p>The first start downloads today's market data from AMFI and NSE and adds the demo clients.
+This takes about a minute. This page opens Kosh by itself when it is ready.</p></main></body></html>
+"""
+
+
+class StartingMiddleware(BaseHTTPMiddleware):
+    """While the launcher's first-run data load is running, show a "getting
+    ready" page (and 503 for the API) instead of half-loaded screens."""
+
+    async def dispatch(self, request, call_next):
+        if app.state.ready or request.url.path in ("/api/health", "/api/shutdown"):
+            return await call_next(request)
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(status_code=503, content={"detail": "Kosh is still starting. Try again in a minute."})
+        return HTMLResponse(STARTING_PAGE, status_code=503, headers={"Retry-After": "3", "Cache-Control": "no-store"})
 
 
 class BasicAuthMiddleware(BaseHTTPMiddleware):
@@ -66,7 +103,8 @@ class BasicAuthMiddleware(BaseHTTPMiddleware):
         return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="Kosh"'})
 
 
-app.add_middleware(BasicAuthMiddleware)
+app.add_middleware(StartingMiddleware)
+app.add_middleware(BasicAuthMiddleware)  # added last = runs first
 
 
 @app.on_event("startup")
@@ -113,6 +151,25 @@ def _event_dict(e: Event) -> dict:
 
 # ---------------------------------------------------------------- status & settings
 
+@app.get("/api/health")
+def health():
+    """Cheap liveness check for the launcher and the release smoke test."""
+    return {"app": "kosh", "version": __version__, "ready": bool(app.state.ready)}
+
+
+@app.post("/api/shutdown")
+def shutdown(request: Request):
+    """Stop Kosh (the "Quit Kosh" button). Only in the desktop app; the custom
+    header means another website can't trigger it from the browser."""
+    if app.state.quit is None:
+        raise HTTPException(404, "Quit is only available in the installed app")
+    if request.headers.get("x-kosh-quit") != "1":
+        raise HTTPException(400, "Missing X-Kosh-Quit header")
+    log.info("quit requested from the web app")
+    threading.Timer(0.5, app.state.quit).start()  # let this response go out first
+    return {"ok": True}
+
+
 @app.get("/api/status")
 def status(s: Session = Depends(get_session)):
     return {
@@ -125,6 +182,8 @@ def status(s: Session = Depends(get_session)):
         "demo_clients": s.scalar(select(func.count(Client.id)).where(Client.is_demo.is_(True))),
         "disclaimer": DISCLAIMER,
         "rules": [r.name for r in rules.RULESETS],
+        "app": {"version": __version__, "installed": config.FROZEN, "can_quit": app.state.quit is not None,
+                "data_dir": str(config.DATA_DIR)},
     }
 
 

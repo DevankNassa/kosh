@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kosh"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Portfolio intelligence for a mutual fund distributor (showcase MVP)"
 requires-python = ">=3.10"
 dependencies = [
@@ -20,6 +20,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+
+[tool.setuptools.dynamic]
+version = { attr = "kosh.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["kosh*"]
