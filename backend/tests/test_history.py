@@ -96,12 +96,18 @@ def test_backfill_gives_up_on_a_failing_source(session, monkeypatch):
 
 
 def test_pricebook_uses_latest_two_of_long_history(session):
+    from kosh import settings_store
+
     session.add(Instrument(isin="INE002A01018", name="Reliance", kind="equity", asset_class="equity"))
     d0 = date(2026, 10, 20)
     session.add_all([Price(isin="INE002A01018", date=d0 - timedelta(days=i), price=100.0 + i,
                            source="nse", level="observed") for i in range(400)])
+    # pin the market date: without it PriceBook uses date.today(), and once d0 is
+    # more than STALE_AFTER_DAYS old the quote is "stale" with no previous close
+    settings_store.put(session, "market_status", {"nse": {"asof": d0.isoformat()}})
     session.commit()
     q = PriceBook(session, {"INE002A01018": session.get(Instrument, "INE002A01018")}).get("INE002A01018")
+    assert q.level == "observed"
     assert (q.date, q.price, q.prev_date, q.prev_price) == (d0, 100.0, d0 - timedelta(days=1), 101.0)
 
 
