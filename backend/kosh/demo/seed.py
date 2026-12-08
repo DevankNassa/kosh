@@ -6,6 +6,7 @@ from today's price along a smooth, deterministic path. Everything created
 here is flagged `is_demo` / `is_sample` and can be removed from Settings."""
 
 import hashlib
+import logging
 import math
 from datetime import date, timedelta
 from typing import Optional
@@ -18,6 +19,8 @@ from .. import settings_store
 from ..analytics.portfolio import PriceBook, instruments_for
 from ..models import Account, Client, Event, Instrument, Transaction, audit
 from ..tax.rules import fy_bounds
+
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------- instruments
 
@@ -149,6 +152,10 @@ class _Builder:
         self.accounts[key] = a
         return a
 
+    def _has(self, isin: str) -> bool:
+        # instruments with no market data at all are left out of the demo
+        return isin in self.book.instruments
+
     def _px(self, isin: str, on: date, mult: Optional[float]) -> float:
         q = self.book.get(isin)
         ins = self.book.instruments[isin]
@@ -170,6 +177,8 @@ class _Builder:
 
     def buy(self, acct: str, isin: str, on: date, amount: float = 0, units: float = 0,
             mult: Optional[float] = None, desc: str = "Purchase"):
+        if not self._has(isin):
+            return
         px = self._px(isin, on, mult)
         u = units or amount / px
         self._add(acct, isin, on, "BUY", u, px, desc=desc)
@@ -180,12 +189,16 @@ class _Builder:
 
     def sell(self, acct: str, isin: str, on: date, amount: float = 0, units: float = 0,
              mult: Optional[float] = None):
+        if not self._has(isin):
+            return
         px = self._px(isin, on, mult)
         u = units or amount / px
         self._add(acct, isin, on, "SELL", u, px, desc="Redemption / sale")
 
     def opening(self, acct: str, isin: str, units: float):
         """Holding imported from a depository statement with no cost basis."""
+        if not self._has(isin):
+            return
         self._add(acct, isin, self.today - timedelta(days=20), "OPENING", units, None, estimate=True,
                   desc="Holding from depository statement (cost unknown)")
 
@@ -214,7 +227,20 @@ def seed_demo(session: Session, today: Optional[date] = None) -> dict:
     instruments = instruments_for(session, all_isins)
     missing = [i for i in all_isins if i not in instruments]
     if missing:
-        raise RuntimeError(f"Market data missing for demo instruments: {missing}. Run a market data refresh.")
+        # Live data only lists instruments that traded recently, so some demo
+        # bonds can be absent on a given day. Use the bundled snapshot for them.
+        from ..marketdata.refresh import load_snapshot_instruments
+
+        added = load_snapshot_instruments(session, missing)
+        if added:
+            log.warning("Demo instruments not in today's market data, using bundled snapshot: %s",
+                        ", ".join(added))
+            _ensure_instruments(session)
+            instruments = instruments_for(session, all_isins)
+        missing = [i for i in all_isins if i not in instruments]
+        if missing:
+            log.warning("No market data for demo instruments, leaving them out of the demo: %s",
+                        ", ".join(missing))
     book = PriceBook(session, instruments)
     arn = settings_store.get(session, "arn")
     b = _Builder(session, today, book, arn)

@@ -300,3 +300,26 @@ def load_snapshot(session: Session) -> dict:
                 settings_store.put(session, k, v)
     asof = max((p["date"] for p in prices), default=None)
     return {"ok": True, "asof": asof, "instruments": len(rows)}
+
+
+def load_snapshot_instruments(session: Session, isins: Iterable[str]) -> list[str]:
+    """Add just these ISINs (definition + last snapshot closes) from the bundled
+    snapshot, for instruments today's live data didn't list (e.g. a bond with no
+    recent trade). Returns the ISINs added. Bonds then get a model price once
+    the snapshot close is stale."""
+    wanted = set(isins)
+    ipath = config.SNAPSHOT_DIR / "instruments.csv"
+    if not wanted or not ipath.exists():
+        return []
+    with open(ipath) as f:
+        rows = [{c: _coerce(c, v) for c, v in r.items()} for r in csv.DictReader(f) if r["isin"] in wanted]
+    if not rows:
+        return []
+    upsert_instruments(session, rows, [c for c in _INSTR_COLS if c != "isin"])
+    found = {r["isin"] for r in rows}
+    with open(config.SNAPSHOT_DIR / "prices.csv") as f:
+        prices = [dict(isin=r["isin"], date=date.fromisoformat(r["date"]), price=float(r["price"]),
+                       source="snapshot", level="observed") for r in csv.DictReader(f) if r["isin"] in found]
+    upsert_prices(session, prices)
+    session.flush()
+    return sorted(found)
