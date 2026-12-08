@@ -46,7 +46,11 @@ backend/kosh/
   impact/shocks.py events/scenarios as "shocks" → per-client impact
   demo/seed.py     8 fictional demo clients holding real instruments; sample "what if" events
   api/app.py       FastAPI; also serves the built web app from kosh/web_dist
+  launcher.py      desktop app entry: free port, opens browser when ready, "Quit Kosh" (/api/shutdown)
+  config.py        paths; installed app (sys.frozen) keeps data in the per-user folder
 frontend/src/      React + Vite + TS; pages/ and components/; builds into backend/kosh/web_dist
+packaging/         PyInstaller spec, Inno Setup script, icons, smoke_test.py
+.github/workflows/release.yml   installers for Windows/macOS/Linux; tag vX.Y.Z → draft release
 ```
 
 ## Commands
@@ -54,6 +58,7 @@ frontend/src/      React + Vite + TS; pages/ and components/; builds into backen
 ```bash
 cd backend && source .venv/bin/activate     # Windows: .venv\Scripts\Activate.ps1
 python -m kosh serve        # app at http://127.0.0.1:8000 (first run fetches data + seeds demo)
+python -m kosh launch       # run it the way the installed app does
 python -m kosh refresh      # fetch latest market data
 python -m kosh history --years 2   # store past end-of-day data (resumable)
 pytest                      # backend tests (pip install -e ".[dev]" first)
@@ -71,6 +76,9 @@ cd frontend && npm run dev      # dev server with /api proxied to :8000
   aqua, gold yellow, other magenta) defined as CSS tokens in `styles.css`, with
   light and dark values. Colour follows the asset class, never its rank.
 - Keep the backend tests passing; add a test with any tax or import change.
+- Version lives in `backend/kosh/__init__.py`; a release tag must match it.
+  A new package that loads data files or native code lazily needs an entry in
+  `packaging/kosh.spec` and a check in `launcher.self_check()`.
 
 ## Privacy
 
@@ -81,7 +89,8 @@ PDFs or `data/kosh.db`; ask the user for error messages instead.
 
 Built: market data, CAS import, portfolio views, tax view, what-if planner with
 Excel export, events/scenarios, demo data, stored market history (Settings →
-Stored market data; Market → Price history). 39 tests pass. Not yet verified
+Stored market data; Market → Price history), desktop installers (GitHub
+Releases, unsigned). 42 tests pass. Not yet verified
 with a real CAS PDF. AMFI NAV-history backfill not yet run against the live
 AMFI site (it was down for maintenance when written).
 

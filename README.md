@@ -8,7 +8,108 @@ do to them, and the tax effect of a change before it is made.
 - Status: **showcase MVP**. It runs on one computer and has no login, so use
   it for demos. Don't put real client data on a shared machine.
 
-## Run it on your computer
+## Download and install
+
+Download one file, install it, and Kosh opens in your web browser. You don't
+need to install anything else.
+
+1. Go to **<https://github.com/DevankNassa/kosh/releases/latest>**.
+2. Under **Assets**, download the file for your computer:
+
+| Your computer | File to download |
+|---|---|
+| Windows 10 or 11 | `Kosh-Setup-<version>.exe` |
+| Mac with Apple silicon (M1, M2, M3, M4 and later) | `Kosh-<version>-mac-arm64.dmg` |
+| Mac with an Intel processor | `Kosh-<version>-mac-x64.dmg` |
+| Linux (64-bit) | `Kosh-<version>-linux-x64.tar.gz` |
+
+Not sure which Mac you have? Apple menu → **About This Mac**: "Chip: Apple M…"
+means Apple silicon, "Processor: … Intel" means Intel.
+
+> **For demos only.** Kosh runs on one computer and has no login. Don't put
+> real client data on a shared machine.
+
+### Windows
+
+1. Double-click `Kosh-Setup-<version>.exe`. If your browser says the file
+   isn't commonly downloaded, choose **Keep**.
+2. Windows may show **"Windows protected your PC"**. This is because Kosh
+   isn't signed yet. Click **More info**, then **Run anyway**.
+3. Click through the installer. It doesn't need an administrator password.
+   Tick **Create a desktop shortcut** if you want one.
+4. Leave **Start Kosh now** ticked and click **Finish**.
+
+Next time, open **Kosh** from the Start menu (or the desktop shortcut). A black
+window titled **"Kosh is running – close this window to stop"** opens with it.
+Leave it open while you use Kosh; you can minimise it.
+
+### Mac
+
+1. Double-click the `.dmg` file, then drag **Kosh** onto **Applications**.
+2. Open your **Applications** folder and double-click **Kosh**.
+3. The first time, macOS says it can't check Kosh for malicious software,
+   because Kosh isn't signed yet. Click **Done** (or **OK**).
+4. Open **System Settings → Privacy & Security**, scroll down to
+   **Security**, and next to "Kosh was blocked…" click **Open Anyway**. Enter
+   your Mac password and click **Open Anyway** again.
+
+You only do steps 3 and 4 once. Kosh has no window or Dock icon of its own:
+it opens in your browser.
+
+### Linux
+
+```bash
+tar -xzf Kosh-<version>-linux-x64.tar.gz
+./Kosh/Kosh
+```
+
+### The first start
+
+Your browser shows **"Kosh is getting ready"** for about a minute while Kosh
+downloads today's market data from AMFI and NSE and adds eight demo clients.
+Then Kosh opens by itself. If the browser doesn't open, go to
+<http://127.0.0.1:8000>.
+
+Opening Kosh while it is already running just opens it in the browser again.
+
+### Stopping Kosh
+
+- Click **Quit Kosh** at the bottom of the left-hand menu (also in
+  **Settings & data**). This works on every computer.
+- On Windows you can also close the black "Kosh is running" window.
+
+Closing the browser tab does **not** stop Kosh. It keeps running in the
+background, and refreshes market data each evening, until you quit it. To get
+back to it, open Kosh from its icon again.
+
+### Where your data is kept
+
+| Computer | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Kosh` (paste this into the File Explorer address bar) |
+| Mac | `~/Library/Application Support/Kosh` (Finder → **Go → Go to Folder…**) |
+| Linux | `~/.local/share/kosh` |
+
+The folder holds the database (`kosh.db`) with your clients and market data,
+and a log file (`logs/kosh.log`) to send along if something goes wrong.
+**Settings & data** shows the exact folder and has **Download database
+backup** to save a copy.
+
+### Updating
+
+Download the new version and install it the same way. Your data is kept. (On a
+Mac, quit Kosh first and replace the old Kosh in Applications.)
+
+### Uninstalling
+
+- **Windows:** Settings → Apps → Installed apps → **Kosh** → Uninstall.
+- **Mac:** quit Kosh, then drag **Kosh** from Applications to the Bin.
+- **Linux:** quit Kosh and delete the `Kosh` folder.
+
+Uninstalling leaves your data folder (above) in place. Delete that folder too
+if you want to remove all clients and market data.
+
+## Run from the source code (developers)
 
 You need **Python 3.10+** and **Node.js 18+** (Node is only needed to build
 the web app once).
@@ -46,8 +147,32 @@ Other commands (run from `backend/` with the virtualenv active):
 | `python -m kosh seed` | Add the demo clients and sample scenarios |
 | `python -m kosh serve --port 8080` | Use another port |
 
-Data is stored in `data/kosh.db` (SQLite; ignored by git). Delete that file to
-start again from scratch.
+Run from the source code, Kosh stores its data in `data/kosh.db` (SQLite;
+ignored by git). Delete that file to start again from scratch. (The installed
+app uses the per-user folder listed under *Where your data is kept*.)
+
+### Building the installers
+
+`python -m kosh launch` runs Kosh the way the installed app does: port 8000 or
+a free one, browser opened when ready, **Quit Kosh** button.
+
+The installers are built by GitHub Actions
+([`.github/workflows/release.yml`](.github/workflows/release.yml)) on Windows,
+macOS (Apple silicon and Intel) and Linux: web app → backend tests →
+PyInstaller ([`packaging/kosh.spec`](packaging/kosh.spec)) → installer (Inno
+Setup on Windows, `.dmg` on macOS, `.tar.gz` on Linux) → a smoke test that
+installs and starts the packaged app, waits for it to answer, and quits it
+([`packaging/smoke_test.py`](packaging/smoke_test.py)). Push a tag matching
+`backend/kosh/__init__.py`'s `__version__` (e.g. `v0.1.0`) to attach the files
+to a draft GitHub Release; publish it by hand.
+
+To build the Linux package locally (after `npm run build`):
+
+```bash
+pip install -e backend pyinstaller
+pyinstaller packaging/kosh.spec --noconfirm   # → dist/Kosh/Kosh
+python packaging/smoke_test.py dist/Kosh/Kosh
+```
 
 ### Stored market data
 
